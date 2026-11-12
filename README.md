@@ -4,6 +4,9 @@ Extension untuk mengotomatisasi pembuatan Faktur Pajak (e-Faktur Pajak Keluaran)
 Coretax DJP menggunakan data **Sales Invoice** dari ERP JasaERP
 (`erpintidaya.jasaweb.co`).
 
+## UI/UX
+![Image](UIUXFakturAutomation.png)
+
 ## Fitur
 
 - 📋 **Pilih tab ERP** — daftar hanya tab dengan URL
