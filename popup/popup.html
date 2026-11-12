@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ERP → Coretax Automation</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="popup-header">
+    <div class="logo">
+      <img src="../icons/LogoPTIDS.png" alt="Logo PT INTIDAYA DINAMIKA SEJATI" class="logo-img" />
+      <div>
+        <h1>Faktur Automation</h1>
+        <p class="subtitle">ERP JasaERP → Coretax e-Faktur</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="popup-body">
+    <!-- Status domain -->
+    <div id="domainWarning" class="alert alert-warning hidden">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 9V13M12 17H12.01M10.29 3.86L1.82 18A2 2 0 003.54 21H20.46A2 2 0 0022.18 18L13.71 3.86A2 2 0 0010.29 3.86Z" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Extension hanya aktif di domain Coretax (<code>coretaxdjp.pajak.go.id</code>). Buka tab Coretax terlebih dahulu.</span>
+    </div>
+
+    <!-- Pilih tab ERP -->
+    <section class="section">
+      <label class="section-label" for="erpTabSelect">
+        <span class="step-badge">1</span>
+        Pilih Tab ERP (Sales Invoice)
+      </label>
+      <select id="erpTabSelect" class="select" disabled>
+        <option value="">Memuat tab ERP…</option>
+      </select>
+      <p id="erpTabHint" class="hint">Menampilkan tab dengan URL <code>erpintidaya.jasaweb.co/app/sales-invoice</code></p>
+    </section>
+
+    <!-- Pilih otomatisasi -->
+    <section class="section">
+      <label class="section-label">
+        <span class="step-badge">2</span>
+        Pilih Otomatisasi
+      </label>
+      <div class="checkbox-card">
+        <label class="checkbox-row">
+          <input type="checkbox" id="optHeader" checked />
+          <span class="checkmark"></span>
+          <span class="checkbox-content">
+            <strong>Dokumen Transaksi &amp; Informasi Pembeli</strong>
+            <small>Kode Transaksi, Tanggal Faktur, Referensi, NPWP/NIK, Nama, Alamat</small>
+          </span>
+        </label>
+      </div>
+      <div class="checkbox-card">
+        <label class="checkbox-row">
+          <input type="checkbox" id="optItems" checked />
+          <span class="checkmark"></span>
+          <span class="checkbox-content">
+            <strong>Detail Transaksi</strong>
+            <small>Tambahkan item/jasa dari ERP ke tabel transaksi Coretax</small>
+          </span>
+        </label>
+      </div>
+      <div id="optError" class="alert alert-error hidden">
+        <span>Pilih minimal satu opsi otomatisasi.</span>
+      </div>
+    </section>
+
+    <!-- Pengaturan lainnya (accordion) -->
+    <section class="section">
+      <button type="button" id="settingsToggle" class="accordion-toggle" aria-expanded="false" aria-controls="settingsBody">
+        <span>Pengaturan Lainnya (opsional)</span>
+        <svg class="accordion-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div id="settingsBody" class="accordion-body hidden">
+        <div class="settings-field">
+          <span class="settings-label">Kode Transaksi</span>
+          <div class="combo">
+            <input type="text" id="comboKodeTransaksiInput" class="combo-input" placeholder="Ketik untuk mencari…" autocomplete="off" />
+            <button type="button" class="combo-toggle" tabindex="-1" aria-label="Buka daftar Kode Transaksi">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="combo-list hidden" id="comboKodeTransaksiList"></div>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <span class="settings-label">Tipe Item</span>
+          <div class="tipe-radio-group">
+            <label class="tipe-radio">
+              <input type="radio" name="tipeItem" value="Barang" />
+              <span>Barang</span>
+            </label>
+            <label class="tipe-radio">
+              <input type="radio" name="tipeItem" value="Jasa" checked />
+              <span>Jasa</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <span class="settings-label">Satuan</span>
+          <div class="combo">
+            <input type="text" id="comboSatuanInput" class="combo-input" placeholder="Ketik untuk mencari…" autocomplete="off" />
+            <button type="button" class="combo-toggle" tabindex="-1" aria-label="Buka daftar Satuan">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="combo-list hidden" id="comboSatuanList"></div>
+          </div>
+          <small class="hint">Daftar satuan mengikuti Tipe Item. Barang → Piece, Jasa → Kegiatan.</small>
+        </div>
+
+        <label class="settings-field">
+          <span class="settings-label">Ratio DPP</span>
+          <input id="inpRatioDPP" type="text" class="ratio-input" value="11/12" placeholder="11/12" inputmode="decimal" autocomplete="off" />
+          <small class="hint">Dipakai untuk DPP Nilai Lain: neto × ratio. Contoh: <code>11/12</code> atau <code>0,9167</code>.<br />Tarif PPN tidak perlu diisi — dihitung otomatis oleh Coretax.</small>
+        </label>
+
+        <div id="settingsError" class="alert alert-error hidden"></div>
+
+        <button type="button" id="resetSettingsBtn" class="btn-ghost">Reset ke nilai default</button>
+      </div>
+    </section>
+
+    <!-- Tombol aksi -->
+    <button id="runBtn" class="btn-primary" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M13 10V3L4 14H11V21L20 10H13Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Mulai Otomatisasi
+    </button>
+
+    <!-- Progress / log -->
+    <section id="progressSection" class="progress-section hidden">
+      <div class="progress-header">
+        <span class="spinner"></span>
+        <strong id="progressTitle">Sedang berjalan…</strong>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </section>
+
+    <div id="resultSection" class="result-section hidden">
+      <div class="result-icon success">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17L4 12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <strong id="resultTitle">Selesai!</strong>
+        <p id="resultMessage"></p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="popup-footer">
+    <button id="refreshTabsBtn" class="btn-ghost" title="Muat ulang daftar tab">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 12A9 9 0 0119.5 6.6L21 3M21 3L17 4.5M21 3L19.5 7M3 12A9 9 0 014.5 17.4L3 21M3 21L7 19.5M3 21L4.5 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Muat ulang
+    </button>
+    <div class="footer-credit-wrap">
+      <span class="footer-credit">Created by
+        <button type="button" id="creditName" class="credit-name">Nabiel Humaidy Salam</button>
+      </span>
+      <div id="contactPopover" class="contact-popover hidden" role="dialog" aria-label="Kontak pembuat">
+        <button type="button" id="contactClose" class="contact-close" aria-label="Tutup kontak">×</button>
+        <div class="contact-row">
+          <span class="contact-label">WhatsApp:</span>
+          <a href="https://wa.me/6285967195194" target="_blank" rel="noopener noreferrer">+62-859-6719-5194</a>
+        </div>
+        <div class="contact-row">
+          <span class="contact-label">LinkedIn:</span>
+          <a href="https://www.linkedin.com/in/nabielhumaidy/" target="_blank" rel="noopener noreferrer">Nabiel Humaidy Salam</a>
+        </div>
+        <div class="contact-row">
+          <span class="contact-label">Source (GitHub):</span>
+          <a href="https://github.com/NabilHumaidy/Automatisasi-FP-Coretax-ERP-IDS" target="_blank" rel="noopener noreferrer">Source Code</a>
+        </div>
+      </div>
+    </div>
+    <span class="version">v1.0.0</span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>
