@@ -13,6 +13,10 @@
 
 'use strict';
 
+// Penanda versi content script (dibaca untuk verifikasi bahwa script yang
+// berjalan di tab ini sudah yang terbaru, setelah Reload ekstensi + F5 tab).
+document.documentElement.setAttribute('data-ct-script-ver', '1.1');
+
 /* =================================================================
  * Konstanta
  * ================================================================= */
@@ -227,11 +231,21 @@ async function clickRadio(root, radioLabel) {
   throw new Error(`Radio "${radioLabel}" tidak ditemukan.`);
 }
 
-/** Buka kalender Tanggal Faktur & pilih tanggal (dd-mm-yyyy) */
+/** Buka kalender Tanggal Faktur & pilih tanggal (dd-mm-yyyy).
+ *  Navigasi mendukung perpindahan bulan ke tahun sebelumnya maupun tahun depan. */
 async function setTanggalFaktur(targetDMY) {
   const [dd, mm, yyyy] = targetDMY.split('-').map(Number);
-  const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-  const monthId = monthNames[mm - 1];
+
+  // Coretax bisa menampilkan nama bulan dalam Bahasa Inggris (default PrimeNG)
+  // maupun Bahasa Indonesia tergantung bahasa yang dipilih user — dukung keduanya.
+  // CATATAN: "Desember" (ID) ≠ "December" (EN); bulan inilah yang berbeda, dan
+  // itulah penyebab navigasi kalender dulu gagal tepat di bulan Desember.
+  const MONTHS_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const MONTHS_EN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const monthToIndex = {};
+  MONTHS_ID.forEach((n, i) => { monthToIndex[n.toLowerCase()] = i; });
+  MONTHS_EN.forEach((n, i) => { monthToIndex[n.toLowerCase()] = i; });
+  const monthLabel = idx => MONTHS_ID[idx]; // pesan error pakai Bahasa Indonesia
 
   const dateInput = await waitFor(() => {
     const inp = Array.from(document.querySelectorAll('input')).find(
@@ -244,18 +258,69 @@ async function setTanggalFaktur(targetDMY) {
   dateInput.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
   await sleep(400);
 
-  // Navigasi bulan (jika perlu)
-  for (let i = 0; i < 12; i++) {
-    const panel = Array.from(document.querySelectorAll('.p-datepicker')).find(
-      p => isVisible(p) && p.innerText.includes(String(yyyy))
-    );
+  // Panel kalender yang sedang tampil (boleh tahun berbeda dari target)
+  const findPanel = () =>
+    Array.from(document.querySelectorAll('.p-datepicker')).find(p => isVisible(p));
+
+  /** Baca bulan+tahun panel kalender. Membaca tombol bulan & tahun secara terpisah
+   *  (teks header bisa menjadi "December2026" tanpa spasi), lalu fallback regex. */
+  const readPanelState = panel => {
+    const monthBtn = panel.querySelector('.p-datepicker-month');
+    const yearBtn = panel.querySelector('.p-datepicker-year');
+    let monthIdx = -1, year = -1;
+    if (monthBtn) monthIdx = monthToIndex[(monthBtn.textContent || '').trim().toLowerCase()];
+    if (yearBtn) year = Number((yearBtn.textContent || '').trim());
+    if (monthIdx === undefined || monthIdx < 0 || !Number.isFinite(year) || year < 1900) {
+      // fallback: parsing teks judul, spasi opsional ("December2026" / "Desember 2026")
+      const title = panel.querySelector('.p-datepicker-title');
+      const headerText = title ? title.innerText : panel.innerText;
+      const m = headerText.trim().match(/([A-Za-zÅÄÖÉÈ]+)\s*(\d{4})/);
+      if (!m) return null;
+      monthIdx = monthToIndex[m[1].toLowerCase()];
+      if (monthIdx === undefined || monthIdx < 0) return null;
+      year = Number(m[2]);
+    }
+    return { monthIdx, year, key: year * 12 + monthIdx };
+  };
+
+  /** Cari tombol prev/next — selector spesifik, JANGAN pakai .p-link
+   *  (class .p-link juga dimiliki tombol prev, tombol judul bulan & tahun,
+   *  sehingga querySelector daftar-selector bisa salah kembali ke tombol prev) */
+  const findNavButton = (panel, direction) => {
+    const byClass = panel.querySelector(`button.p-datepicker-${direction}`);
+    if (byClass) return byClass;
+    const ariaLabel = direction === 'next' ? 'Next Month' : 'Previous Month';
+    const byAria = panel.querySelector(`button[aria-label="${ariaLabel}"]`);
+    if (byAria) return byAria;
+    // fallback: tombol terakhir (next) / pertama (prev) di header kalender
+    const header = panel.querySelector('.p-datepicker-header');
+    if (header) {
+      const btns = Array.from(header.querySelectorAll('button'));
+      if (btns.length) return direction === 'next' ? btns[btns.length - 1] : btns[0];
+    }
+    return null;
+  };
+
+  const targetKey = yyyy * 12 + (mm - 1); // urutan absolut bulan target
+
+  // Navigasi bulan: maks 240 langkah = 20 tahun ke kedua arah
+  for (let step = 0; step < 240; step++) {
+    const panel = findPanel();
     if (!panel) throw new Error('Panel kalender tidak muncul.');
-    if (panel.innerText.includes(monthId)) {
+    const state = readPanelState(panel);
+
+    if (state && state.key === targetKey) {
+      // Bulan & tahun sudah cocok → pilih tanggal.
+      // Perhatian: class p-disabled menempel di <span> hari, BUKAN di <td>;
+      // hari masa depan yang non-aktif harus ikut disaring.
       const dayCell = Array.from(panel.querySelectorAll('td')).find(td => {
+        if (td.classList.contains('p-datepicker-other-month')) return false;
         const span = td.querySelector('span');
-        return span && span.textContent.trim() === String(dd);
+        if (!span) return false;
+        if (span.classList.contains('p-disabled') || td.classList.contains('p-disabled')) return false;
+        return span.textContent.trim() === String(dd);
       });
-      if (!dayCell) throw new Error(`Tanggal ${dd} tidak ada di kalender.`);
+      if (!dayCell) throw new Error(`Tanggal ${dd} ${monthLabel(mm - 1)} ${yyyy} tidak dapat dipilih — Coretax menonaktifkan tanggal di luar masa pajak yang diizinkan atau tanggal masa depan.`);
       const span = dayCell.querySelector('span');
       const opts = { bubbles: true, cancelable: true, view: window };
       span.dispatchEvent(new MouseEvent('mousedown', opts));
@@ -264,13 +329,10 @@ async function setTanggalFaktur(targetDMY) {
       await sleep(400);
       return;
     }
-    // klik next/prev month
-    const nextBtn = panel.querySelector('.p-datepicker-next, button[aria-label="Next Month"], .p-link');
-    const prevBtn = panel.querySelector('.p-datepicker-prev, button[aria-label="Previous Month"]');
-    // tentukan arah: bandingkan label bulan header
-    const header = panel.querySelector('.p-datepicker-month, .p-monthpicker .p-monthpicker-month');
-    const currentMonthIdx = monthNames.findIndex(m => panel.innerText.includes(m));
-    const btn = (currentMonthIdx >= 0 && currentMonthIdx > mm - 1) ? prevBtn : nextBtn;
+
+    // tentukan arah dari urutan absolut (tahun×12 + bulan), bukan index bulan saja
+    const direction = !state || targetKey > state.key ? 'next' : 'prev';
+    const btn = findNavButton(panel, direction);
     if (!btn) throw new Error('Tombol navigasi kalender tidak ditemukan.');
     btn.click();
     await sleep(250);

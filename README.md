@@ -1,3 +1,6 @@
+# V1.0.1
+- Memperbaiki bug pemilihan tanggal pada Kalender Coretax
+
 # ERP → Coretax Faktur Pajak Automation (Chrome Extension)
 
 Extension untuk mengotomatisasi pembuatan Faktur Pajak (e-Faktur Pajak Keluaran) di
